@@ -595,7 +595,14 @@ function composer(row, done) {
     save.disabled = true; msg.className = "mute"; msg.textContent = "Saving…";
     try {
       let b64 = ""; const f = file.files[0];
-      if (f) b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = no; fr.readAsDataURL(f); });
+      if (f) {
+        // Prove it is a real picture: decode it, then save a fresh copy from the pixels (drops anything hidden in the file).
+        let bmp; try { bmp = await createImageBitmap(f); } catch { msg.className = "err"; msg.textContent = "That file is not a valid picture."; save.disabled = false; return; }
+        const cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height; cv.getContext("2d").drawImage(bmp, 0, 0);
+        const clean = await new Promise((ok) => cv.toBlob(ok, f.type === "image/png" ? "image/png" : "image/jpeg", 0.9));
+        if (!clean) { msg.className = "err"; msg.textContent = "That file is not a valid picture."; save.disabled = false; return; }
+        b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(",")[1]); fr.onerror = no; fr.readAsDataURL(clean); });
+      }
       await api("", { action: "announce_save", id: r.id, title: title.value, body: body.value, audience: audience.value, button_label: bl.value, button_url: bu.value,
         starts_at: st.value ? new Date(st.value).toISOString() : null, ends_at: en.value ? new Date(en.value).toISOString() : null, active: act.checked, image_b64: b64 || undefined, remove_image: removeImg });
       close(); await done();
